@@ -3143,6 +3143,7 @@ dependencies = [
  "async-openai",
  "async-trait",
  "axum",
+ "base64",
  "clap",
  "fs2",
  "jiff",

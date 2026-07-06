@@ -1,3 +1,4 @@
+//! pattern: Mixed (needs refactoring).
 //! The long-running HTTP server — `zuihitsu` with no subcommand boots this (spec §Clients and the
 //! server boundary). It opens the instance the config selects (acquiring the single-writer log lock),
 //! reconciles the graph, connects any configured MCP servers, runs the background scheduler driver,
@@ -33,11 +34,11 @@ use axum::{
 use rust_embed::RustEmbed;
 use tokio::net::TcpListener;
 use zuihitsu::{
-    ConfigError, EnvConfig, Graph, GraphError, ModelClient, OpenAiClient, OpenAiEmbedder, Server,
-    ServerError, SnapshotSchedule, SqliteStore, SqliteVectorIndex, StdioHost, StoreError,
-    SystemClock, VectorError, VectorIndex,
+    ConfigError, EnvConfig, Graph, GraphError, ModelClient, OpenAiClient, OpenAiCodexClient,
+    OpenAiEmbedder, Server, ServerError, SnapshotSchedule, SqliteStore, SqliteVectorIndex,
+    StdioHost, StoreError, SystemClock, VectorError, VectorIndex,
     metrics::{LATENCY_BUCKETS, describe},
-    model::embed::Embedder,
+    model::{codex, embed::Embedder},
     snapshot,
     snapshot::SnapshotError,
 };
@@ -174,7 +175,7 @@ async fn serve(config: EnvConfig) -> Result<(), ServeError> {
     };
     // A configured model must declare its context window: the agent's compaction budget derives from
     // it, and the OpenAI-style API does not report it (see `docs/model_management.md`).
-    if !config.model.endpoint.is_empty() {
+    if model_is_configured(&config.model) {
         let context_length = config
             .model
             .context_length
@@ -212,6 +213,9 @@ async fn serve(config: EnvConfig) -> Result<(), ServeError> {
     // space, rather than answered from a silently-incompatible one (spec §Storage → vector store).
     server.reembed_if_embedding_model_changed().await?;
 
+    let model_configured = model_is_configured(&config.model);
+    let model_is_codex = codex::is_codex_model(&config.model);
+
     // Connect the configured MCP servers once, before the server is shared (`connect_mcp` is `&mut`).
     if !config.mcp.is_empty() {
         server.connect_mcp(Arc::new(StdioHost), config.mcp).await?;
@@ -222,9 +226,11 @@ async fn serve(config: EnvConfig) -> Result<(), ServeError> {
 
     // The model client the conversing endpoints use, built from config. Absent endpoint → no model →
     // those endpoints answer 503 rather than failing at call time.
-    let model: Option<Arc<dyn ModelClient>> = if config.model.endpoint.is_empty() {
+    let model: Option<Arc<dyn ModelClient>> = if !model_configured {
         tracing::warn!("no model endpoint configured; conversing endpoints will return 503");
         None
+    } else if model_is_codex {
+        Some(Arc::new(OpenAiCodexClient::new(&config.model)))
     } else {
         Some(Arc::new(OpenAiClient::new(&config.model)))
     };
@@ -347,8 +353,10 @@ async fn serve(config: EnvConfig) -> Result<(), ServeError> {
     // model id, no secrets — keys are never logged), the genesis status, and each MCP server's tool
     // count (spec §Observability → boot log).
     let storage_dir = config.storage.dir.display().to_string();
-    let model_endpoint = if config.model.endpoint.is_empty() {
+    let model_endpoint = if !model_configured {
         "(none)".to_owned()
+    } else if model_is_codex {
+        format!("openai-codex [{}]", config.model.llm)
     } else {
         format!("{} [{}]", config.model.endpoint, config.model.llm)
     };
@@ -500,6 +508,10 @@ fn console_asset(file: rust_embed::EmbeddedFile, mode: &str) -> Response {
 /// instances of this means a single interrupt stops both.
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
+}
+
+fn model_is_configured(config: &zuihitsu::ModelConfig) -> bool {
+    !config.endpoint.is_empty() || codex::codex_is_configured(config)
 }
 
 fn ensure_parent_dir(path: &Path) -> Result<(), ServeError> {

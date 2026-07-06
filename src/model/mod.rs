@@ -1,3 +1,4 @@
+//! pattern: Mixed (needs refactoring).
 //! The model-client seam: structured text generation. The real client (the local model over the
 //! OpenAI-compatible endpoint) is wired in Stage 5; tests use a scripted fake that returns
 //! predetermined steps, so an agent-level scenario is deterministic and needs no GPU (spec
@@ -7,6 +8,7 @@
 //! This root holds the model-client seam itself; the embedder seam lives in [`embed`], the
 //! log-to-vector indexer in [`index`], and the OpenAI-compatible backends for both in [`openai`].
 
+pub mod codex;
 pub mod embed;
 pub mod index;
 pub mod openai;

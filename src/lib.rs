@@ -1,3 +1,4 @@
+//! pattern: Mixed (needs refactoring).
 //! zuihitsu — the agent system a single conversational agent runs on.
 //!
 //! One instance hosts exactly one agent whose entire life is a single event log read from `seq 0`
@@ -98,7 +99,10 @@ pub use memory::{
         teller_private_marker, visible,
     },
 };
-pub use model::openai::{OpenAiClient, OpenAiEmbedder};
+pub use model::{
+    codex::OpenAiCodexClient,
+    openai::{OpenAiClient, OpenAiEmbedder},
+};
 
 // Compatibility aliases for the old `Server` naming. New code should prefer `Instance`.
 pub type Server = Instance;

@@ -2,9 +2,9 @@
 
 zuihitsu reaches its model through an OpenAI-compatible endpoint. That API exposes the model's name but not its **context window**, so the operator states the window in config, and the agent sizes its compaction budget from it.
 
-## Configuring a model
+## Configuring an OpenAI-compatible model
 
-The `[model]` section of `config.toml` points at the endpoint and names the model:
+The default `[model]` provider points at an OpenAI-compatible endpoint and names the model:
 
 ```toml
 [model]
@@ -13,7 +13,31 @@ llm = "gemma-4-31b"
 context_length = 262144
 ```
 
-`context_length` is the model's context window, in tokens. It is **required whenever an endpoint is set** — the server refuses to start without it, since the agent cannot ask the endpoint for it. An instance with no model endpoint (a test or an offline build) needs no `context_length`.
+`context_length` is the model's context window, in tokens. It is **required whenever a model is configured** — the server refuses to start without it, since the agent cannot ask the endpoint for it. An instance with no model configured (a test or an offline build) needs no `context_length`.
+
+## Configuring OpenAI Codex through pi
+
+zuihitsu can use pi's ChatGPT Plus/Pro Codex login. First log in with pi:
+
+```bash
+pi
+/login
+```
+
+Choose the OpenAI / ChatGPT Plus/Pro Codex provider. Pi writes the OAuth credential to `~/.pi/agent/auth.json`; zuihitsu reads that file and refreshes the token when needed.
+
+Then configure zuihitsu:
+
+```toml
+[model]
+provider = "openai-codex"
+llm = "gpt-5.4-mini"
+context_length = 272000
+# Optional; this is the default.
+auth_file = "~/.pi/agent/auth.json"
+```
+
+For Codex, `endpoint` is optional. If omitted, zuihitsu calls `https://chatgpt.com/backend-api/codex/responses`, matching pi's `openai-codex` provider.
 
 ## The compaction budget
 

@@ -1,3 +1,4 @@
+//! pattern: Mixed (needs refactoring).
 //! Environmental (operational) configuration: the TOML file that says *where and how this instance
 //! runs* — the event-log and graph paths, and (later) endpoints and bind addresses. It is distinct
 //! from behavioral config, which lives in the log as `ConfigSet` events (spec §Initialization).
@@ -34,11 +35,15 @@ pub struct EnvConfig {
 }
 
 /// Where to reach the generation model, and how to sample from it. An empty `endpoint` means "not
-/// configured". Each sampling field is optional: unset fields are simply not sent, so the serving
-/// layer applies its own per-model default.
+/// configured" for the OpenAI-compatible backend; `provider = "openai-codex"` uses pi's ChatGPT
+/// OAuth credentials and the ChatGPT backend URL by default. Each sampling field is optional: unset
+/// fields are simply not sent, so the serving layer applies its own per-model default.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ModelConfig {
+    /// The provider protocol. Empty means the historical OpenAI-compatible chat-completions backend;
+    /// `openai-codex` uses ChatGPT Plus/Pro OAuth credentials from pi's auth file.
+    pub provider: String,
     pub endpoint: String,
     pub llm: String,
     /// The model's context window, in tokens. Required whenever an `endpoint` is set: the OpenAI-style
@@ -53,6 +58,8 @@ pub struct ModelConfig {
     pub presence_penalty: Option<f32>,
     /// Override the serving layer's thinking default (`chat_template_kwargs.enable_thinking`).
     pub thinking: Option<bool>,
+    /// Path to pi's auth file for `provider = "openai-codex"`. `~` is expanded by the Codex client.
+    pub auth_file: Option<String>,
 }
 
 /// How this instance serves its HTTP API (spec §Clients and the server boundary): the local address

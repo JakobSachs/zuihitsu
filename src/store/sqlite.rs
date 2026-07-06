@@ -1,3 +1,4 @@
+//! pattern: Imperative Shell.
 //! The SQLite-backed event store: durable, append-only, WAL-mode. One `events` table, written
 //! once and never modified; if everything else is lost, the system rebuilds from this (spec
 //! §Storage). The per-process subscriber set is shared with the in-memory backend via `notify`.
@@ -33,18 +34,30 @@ impl SqliteStore {
     /// Fails if another writer already holds the log — the runtime enforcement of one-writer.
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteStore, StoreError> {
         let path = path.as_ref();
-        let conn = Connection::open(path).map_err(backend)?;
-        conn.pragma_update(None, "journal_mode", "WAL")
-            .map_err(backend)?;
-        let lock =
-            File::open(path).map_err(|e| StoreError::Backend(format!("open log lock: {e}")))?;
+        let lock_path = path.with_extension("sqlite.lock");
+        let lock = File::options()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| StoreError::Backend(format!("open log lock: {e}")))?;
         lock.try_lock_exclusive().map_err(|_| {
             StoreError::Backend(format!(
                 "event log {} is already open by another writer",
                 path.display()
             ))
         })?;
-        Self::init(conn, Some(lock))
+        let conn = Connection::open(path)
+            .map_err(|source| StoreError::Backend(format!("open sqlite connection: {source}")))?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|source| StoreError::Backend(format!("set WAL journal mode: {source}")))?;
+        Self::init_schema(&conn)?;
+        Ok(SqliteStore {
+            conn,
+            subscribers: Vec::new(),
+            _lock: Some(lock),
+        })
     }
 
     /// Open a file-backed log read-only, taking no lock — safe to read while another process holds the
@@ -66,10 +79,15 @@ impl SqliteStore {
     /// Open an ephemeral in-memory log. Used by tests; WAL and locking are not applicable here.
     pub fn open_in_memory() -> Result<SqliteStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(backend)?;
-        Self::init(conn, None)
+        Self::init_schema(&conn)?;
+        Ok(SqliteStore {
+            conn,
+            subscribers: Vec::new(),
+            _lock: None,
+        })
     }
 
-    fn init(conn: Connection, lock: Option<File>) -> Result<SqliteStore, StoreError> {
+    fn init_schema(conn: &Connection) -> Result<(), StoreError> {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS events (
                  seq         INTEGER PRIMARY KEY,
@@ -81,12 +99,8 @@ impl SqliteStore {
              );
              CREATE INDEX IF NOT EXISTS idx_events_target ON events(target_id);",
         )
-        .map_err(backend)?;
-        Ok(SqliteStore {
-            conn,
-            subscribers: Vec::new(),
-            _lock: lock,
-        })
+        .map_err(|source| StoreError::Backend(format!("initialize event log schema: {source}")))?;
+        Ok(())
     }
 }
 
